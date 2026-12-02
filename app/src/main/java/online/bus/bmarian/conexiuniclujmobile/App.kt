@@ -19,11 +19,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import online.bus.bmarian.conexiuniclujmobile.data.Api
 import online.bus.bmarian.conexiuniclujmobile.data.Cities
 import online.bus.bmarian.conexiuniclujmobile.data.Favorites
@@ -39,9 +39,6 @@ import online.bus.bmarian.conexiuniclujmobile.data.UserLocation
 import online.bus.bmarian.conexiuniclujmobile.data.sync.Sync
 import online.bus.bmarian.conexiuniclujmobile.follow.Reminders
 import online.bus.bmarian.conexiuniclujmobile.work.RouteChangeWorker
-
-// Long enough for a cold fix indoors.
-private const val LOCATE_TIMEOUT_MS = 8_000L
 
 class App : Application() {
     override fun onCreate() {
@@ -104,6 +101,7 @@ object Services {
             repository.refreshNetwork(now = true)
         }
         scope.launch { openOnCity(app) }
+        scope.launch { followNearestCity() }
         // Records are per city, so it waits for the city list.
         scope.launch {
             Cities.list.first { it.isNotEmpty() }
@@ -166,11 +164,18 @@ object Services {
     // A link or a screen opened meanwhile has the last word.
     private suspend fun openOnCity(context: Context) {
         val shown = Cities.current.value
-        val list = Cities.reload()
-        val fix = if (Cities.choice.value == null && list.size > 1 && UserLocation.permitted(context)) {
-            UserLocation.recent(context, city = null) ?: withTimeoutOrNull(LOCATE_TIMEOUT_MS) { rawLocation.filterNotNull().first() }
-        } else null
-        if (Cities.current.value == shown && atHome.value) showCity(Cities.resolve(fix))
+        Cities.reload()
+        if (Cities.current.value == shown && atHome.value) showCity(Cities.resolve(UserLocation.recent(context, city = null)))
+    }
+
+    private suspend fun followNearestCity() {
+        combine(rawLocation.filterNotNull(), Cities.list, Cities.choice) { fix, _, choice -> if (choice == null) Cities.resolve(fix) else null }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .collectLatest { slug ->
+                atHome.first { it }
+                if (Cities.choice.value == null) showCity(slug)
+            }
     }
 
     fun locationPermissionChanged() {
