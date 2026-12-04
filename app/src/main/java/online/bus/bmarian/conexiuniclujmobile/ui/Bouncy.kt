@@ -67,6 +67,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -154,6 +155,8 @@ fun Modifier.squishClickable(
 }
 
 private const val CASCADE_ITEMS = 12
+private const val BEAT_MS = 24L
+private val RISE = 28.dp
 
 /** Rises into place after [index] × a beat whenever [key] changes. Rows past CASCADE_ITEMS just appear. */
 fun Modifier.cascade(index: Int, key: Any?): Modifier = if (index >= CASCADE_ITEMS) this else cascadeIn(key, { index })
@@ -176,7 +179,7 @@ fun rememberCascade(key: Any?): Cascade = remember(key) { Cascade(key) }
 fun Modifier.cascade(cascade: Cascade): Modifier = cascadeIn(cascade.key, cascade::join, cascade::settle)
 
 private fun Modifier.cascadeIn(key: Any?, turn: () -> Int?, settle: () -> Unit = {}): Modifier = composed {
-    val rise = with(LocalDensity.current) { 28.dp.toPx() }
+    val rise = with(LocalDensity.current) { RISE.toPx() }
     val tag = key.toString()
     // Saved with the list item, so scrolling back doesn't replay it.
     var played by rememberSaveable { mutableStateOf<String?>(null) }
@@ -189,16 +192,31 @@ private fun Modifier.cascadeIn(key: Any?, turn: () -> Int?, settle: () -> Unit =
         played = tag
         if (beat == null) return@LaunchedEffect progress.snapTo(1f)
         progress.snapTo(0f)
-        delay(beat * 24L)
+        delay(beat * BEAT_MS)
         progress.animateTo(1f, Bouncy.land)
     }
-    graphicsLayer {
-        val p = progress.value
-        alpha = p.coerceIn(0f, 1f)
-        translationY = (1f - p) * rise
-        scaleX = 0.94f + 0.06f * p
-        scaleY = 0.94f + 0.06f * p
+    graphicsLayer { risen(progress.value, rise) }
+}
+
+fun Modifier.rise(shown: Boolean, beat: Int = 0): Modifier = composed {
+    val rise = with(LocalDensity.current) { RISE.toPx() }
+    val progress = remember { Animatable(if (shown) 1f else 0f) }
+    LaunchedEffect(shown) {
+        if (shown) {
+            delay(beat * BEAT_MS)
+            progress.animateTo(1f, Bouncy.land)
+        } else {
+            progress.animateTo(0f, spring(stiffness = Bouncy.land.stiffness))
+        }
     }
+    graphicsLayer { risen(progress.value, rise) }
+}
+
+private fun GraphicsLayerScope.risen(p: Float, rise: Float) {
+    alpha = p.coerceIn(0f, 1f)
+    translationY = (1f - p) * rise
+    scaleX = 0.94f + 0.06f * p
+    scaleY = 0.94f + 0.06f * p
 }
 
 /** An icon that pops, tilts and throws a ring of sparks when [on] turns true. */
