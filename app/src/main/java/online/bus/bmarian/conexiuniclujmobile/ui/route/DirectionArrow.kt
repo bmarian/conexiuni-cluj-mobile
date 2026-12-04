@@ -5,6 +5,9 @@ import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import online.bus.bmarian.conexiuniclujmobile.ui.doodle.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,9 +64,9 @@ fun arrowPose(rest: Double, heading: Double, ms: Float): ArrowPose {
 }
 
 @Composable
-fun DirectionArrow(icon: ImageVector, rest: Double, heading: Double?, on: Boolean) {
+fun DirectionArrow(icon: ImageVector, rest: Double, heading: Double?, on: Boolean, still: Boolean = false) {
     // Saved with the list item, so scrolling back doesn't replay it.
-    var opened by rememberSaveable { mutableStateOf(false) }
+    var opened by rememberSaveable { mutableStateOf(still) }
     val run = remember { Animatable(if (on && !opened) 0f else 1f) }
     var shown by remember { mutableStateOf(on) }
     var leaving by remember { mutableStateOf(ArrowPose(0f, 0f, rest)) }
@@ -100,3 +103,8 @@ fun DirectionArrow(icon: ImageVector, rest: Double, heading: Double?, on: Boolea
         },
     )
 }
+
+@Composable
+fun LineDirectionArrow(direction: String, heading: Double?, on: Boolean, still: Boolean = false) =
+    if (direction == "0") DirectionArrow(Icons.AutoMirrored.Rounded.ArrowForward, 90.0, heading, on, still)
+    else DirectionArrow(Icons.AutoMirrored.Rounded.ArrowBack, 270.0, heading, on, still)

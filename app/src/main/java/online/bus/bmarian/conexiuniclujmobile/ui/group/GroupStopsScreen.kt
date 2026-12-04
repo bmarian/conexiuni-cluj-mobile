@@ -17,7 +17,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import online.bus.bmarian.conexiuniclujmobile.ui.doodle.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,7 +52,7 @@ import online.bus.bmarian.conexiuniclujmobile.logic.with
 import online.bus.bmarian.conexiuniclujmobile.logic.writeLegs
 import online.bus.bmarian.conexiuniclujmobile.logic.writeLines
 import online.bus.bmarian.conexiuniclujmobile.ui.ChoiceRow
-import online.bus.bmarian.conexiuniclujmobile.ui.LineBadge
+import online.bus.bmarian.conexiuniclujmobile.ui.LineLead
 import online.bus.bmarian.conexiuniclujmobile.ui.LocalNavigator
 import online.bus.bmarian.conexiuniclujmobile.ui.SheetTopBar
 import online.bus.bmarian.conexiuniclujmobile.ui.route.StopLine
@@ -115,16 +114,7 @@ fun GroupStopsScreen(raw: String, edit: String?, rawLine: String, leg: Leg) {
         SheetTopBar(
             null,
             false,
-            lead = {
-                LineBadge(route.shortName, route.color, Modifier.padding(start = 4.dp), height = 32.dp, minWidth = 40.dp, corner = 10.dp)
-                Text(
-                    "→ ${directedDestination(route.longName, line.direction)}",
-                    Modifier.weight(1f).padding(horizontal = 8.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
+            lead = { LineLead(route.shortName, route.color, "→ ${directedDestination(route.longName, line.direction)}") },
             actions = {
                 if (known.lineStops(GroupLine(line.routeId, opposite(line.direction))).isNotEmpty()) {
                     IconButton(onClick = { edited(known.flipLine(line), StretchEnd.From) }) {

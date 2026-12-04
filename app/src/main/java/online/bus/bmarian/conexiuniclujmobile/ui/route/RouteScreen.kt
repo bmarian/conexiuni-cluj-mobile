@@ -42,8 +42,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AlarmAdd
@@ -400,7 +398,16 @@ fun RouteScreen(routeId: Int, direction: String, fromStopId: Int?, changeId: Lon
     }
 
     Column(Modifier.fillMaxSize()) {
-    SheetTopBar(barTitle, listState.pastHeader(), menu = menu)
+    val past = listState.pastHeader()
+    if (LocalDoodle.current != null) {
+        SheetTopBar(barTitle, past, menu = menu)
+    } else {
+        val other = if (dir == "0") "1" else "0"
+        LineBar(
+            route.shortName, route.color, dir, vm.terminal(dir), headings[dir]?.minus(map.bearing), past, menu,
+            onFlip = if (vm.hasDirection(other)) ({ vm.direction.value = other }) else null,
+        )
+    }
     Box(Modifier.weight(1f)) {
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         activeChange?.let { change ->
@@ -479,13 +486,13 @@ fun RouteScreen(routeId: Int, direction: String, fromStopId: Int?, changeId: Lon
             ) { d ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val heading = headings[d]?.minus(map.bearing)
-                    if (d == "0") DirectionArrow(Icons.AutoMirrored.Rounded.ArrowForward, 90.0, heading, d == dir)
+                    if (d == "0") LineDirectionArrow(d, heading, d == dir)
                     val terminal = vm.terminal(d)
                     Text(
                         if (LocalDoodle.current != null) stringResource(R.string.toward, terminal) else terminal,
                         Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (d == "1") DirectionArrow(Icons.AutoMirrored.Rounded.ArrowBack, 270.0, heading, d == dir)
+                    if (d == "1") LineDirectionArrow(d, heading, d == dir)
                 }
             }
         }
