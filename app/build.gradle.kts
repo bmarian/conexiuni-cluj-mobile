@@ -23,8 +23,8 @@ android {
         minSdk = 26
         targetSdk = 37
         // 1xxxx: 1, then the release number.
-        versionCode = 10_049
-        versionName = "2.9.1"
+        versionCode = 10_050
+        versionName = "2.10.0"
 
         buildConfigField("String", "API_BASE", "\"https://ceautobuziau.ro/api/\"")
         buildConfigField("String", "SITE_ORIGIN", "\"https://ceautobuziau.ro\"")
