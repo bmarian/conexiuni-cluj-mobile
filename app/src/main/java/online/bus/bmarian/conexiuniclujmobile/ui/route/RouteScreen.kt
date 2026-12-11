@@ -300,7 +300,6 @@ fun RouteScreen(routeId: Int, direction: String, fromStopId: Int?, changeId: Lon
         }
         add(MenuAction(stringResource(R.string.refresh), Icons.Rounded.Refresh) { vm.load() })
     }
-    val barTitle = info?.let { "${it.shortName} · ${it.timetable.routeLongName.ifEmpty { it.shortName }}" }
 
     if (initialLoading && info == null) {
         Column(Modifier.fillMaxSize()) {
@@ -399,15 +398,11 @@ fun RouteScreen(routeId: Int, direction: String, fromStopId: Int?, changeId: Lon
 
     Column(Modifier.fillMaxSize()) {
     val past = listState.pastHeader()
-    if (LocalDoodle.current != null) {
-        SheetTopBar(barTitle, past, menu = menu)
-    } else {
-        val other = if (dir == "0") "1" else "0"
-        LineBar(
-            route.shortName, route.color, dir, vm.terminal(dir), headings[dir]?.minus(map.bearing), past, menu,
-            onFlip = if (vm.hasDirection(other)) ({ vm.direction.value = other }) else null,
-        )
-    }
+    val other = if (dir == "0") "1" else "0"
+    LineBar(
+        route.shortName, route.color, dir, vm.terminal(dir), headings[dir]?.minus(map.bearing), past, menu,
+        onFlip = if (vm.hasDirection(other)) ({ vm.direction.value = other }) else null,
+    )
     Box(Modifier.weight(1f)) {
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         activeChange?.let { change ->
