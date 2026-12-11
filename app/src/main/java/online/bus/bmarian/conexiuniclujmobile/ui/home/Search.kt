@@ -83,6 +83,7 @@ const val RESULTS_PER_KIND = 3
 // Shorter queries are matched on the device alone.
 private const val SERVER_MIN_CHARS = 3
 private const val ASK_DELAY_MS = 350L
+private const val SAVED_SECTION = "saved"
 
 /** Port of norm(). */
 fun norm(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(DIACRITICS, "").lowercase()
@@ -110,8 +111,7 @@ class SearchState {
 
     val best: String? get() = answer?.best
 
-    val places: List<Place>
-        get() = answer?.places.orEmpty().let { if (best == SearchAnswer.BEST_PLACE) it.drop(1) else it }
+    val places: List<Place> get() = answer?.places.orEmpty()
 
     fun placesLoading(online: Boolean): Boolean {
         val q = query.trim()
@@ -123,8 +123,7 @@ class SearchState {
         if (q.isEmpty()) return emptyList()
         answer?.let { found ->
             val byId = routes.associateBy { it.routeId }
-            val ids = if (best == SearchAnswer.BEST_LINE) found.lines.drop(1) else found.lines
-            return ids.mapNotNull(byId::get).take(RESULTS_PER_KIND)
+            return found.lines.mapNotNull(byId::get).take(RESULTS_PER_KIND)
         }
         return matching(routes, { norm("${it.shortName} ${it.longName}") }, q).take(RESULTS_PER_KIND).map { it.item }
     }
@@ -134,24 +133,29 @@ class SearchState {
         val q = norm(query.trim())
         if (q.isEmpty()) return emptyList()
         val found = answer
+        val byId = stops.associateBy { it.stopId }
         val matches = if (found != null) {
-            val byId = stops.associateBy { it.stopId }
-            val hits = if (best == SearchAnswer.BEST_STOP) found.stops.drop(1) else found.stops
-            hits.mapNotNull { hit -> byId[hit.id]?.let { Ranked(it, hit.rank) } }
+            found.stops.mapNotNull { hit -> byId[hit.id]?.let { Ranked(it, hit.rank) } }
         } else {
             matching(stops, { norm(it.name) }, q)
         }
         val sorted = if (me != null) sortByDistance(matches, me.lat, me.lon, { it.item.lat }, { it.item.lon }) else matches
         val ranked = sorted.sortedBy { it.rank }.map { it.item }
-        return (index?.oneStopPerStation(ranked) ?: ranked).take(RESULTS_PER_KIND)
+        val lead = found?.stops?.firstOrNull()?.id?.takeIf { best == SearchAnswer.BEST_STOP }?.let(byId::get)
+        val shown = index?.oneStopPerStation(ranked) ?: ranked
+        return (if (lead != null && lead in shown) listOf(lead) + (shown - lead) else shown).take(RESULTS_PER_KIND)
     }
 
     private fun nearestFirst(found: List<Place>, me: Fix?) =
         if (me != null) sortByDistance(found, me.lat, me.lon, { it.latitude ?: 0.0 }, { it.longitude ?: 0.0 }) else found
 
     // So nothing moves when the rest open.
-    fun shownPlaces(me: Fix?): List<Place> =
-        nearestFirst(places.take(RESULTS_PER_KIND), me) + if (placesOpen) nearestFirst(places.drop(RESULTS_PER_KIND), me) else emptyList()
+    fun shownPlaces(me: Fix?): List<Place> {
+        val lead = if (best == SearchAnswer.BEST_PLACE) places.take(1) else emptyList()
+        val rest = places.drop(lead.size)
+        val first = RESULTS_PER_KIND - lead.size
+        return lead + nearestFirst(rest.take(first), me) + if (placesOpen) nearestFirst(rest.drop(first), me) else emptyList()
+    }
 
     suspend fun ask(query: String, online: Boolean) {
         val trimmed = query.trim()
@@ -228,53 +232,76 @@ fun LazyListScope.searchResults(
         item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) }
     }
     val answer = if (online) state.answer else null
-    answer?.let { searchTop(it, routes, stops, index, me, top) }
-    if (savedResults.isNotEmpty()) {
-        item { SubLabel(stringResource(R.string.w_favorite_plans), Modifier.padding(top = 8.dp)) }
-        items(savedResults, key = { "saved-result-${it.lat}-${it.lon}-${it.originLat}" }) { plan ->
-            ResultRow(
-                icon = { RowIcon(Icons.Rounded.Place, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) },
-                title = plan.label ?: plan.name,
-                distance = null,
-                subtitle = plan.name.takeIf { plan.label != null },
-                onClick = { onPlan(plan) },
-            )
-        }
-    }
-    if (routeResults.isNotEmpty()) {
-        item { SubLabel(stringResource(R.string.w_search_results_routes), Modifier.padding(top = 8.dp)) }
-        items(routeResults, key = { "route-${it.routeId}" }) { route ->
-            RouteRow(route.shortName, route.color, route.longName, busy = navigatingRouteId == route.routeId) { onRoute(route) }
-        }
-    }
-    if (stopResults.isNotEmpty()) {
-        item { SubLabel(stringResource(R.string.w_search_results_stops), Modifier.padding(top = 8.dp)) }
-        items(stopResults, key = { "stop-${it.stopId}" }) { stop ->
-            StationRow(stop, index?.look(stop.stopId), distanceFrom(me, stop.lat, stop.lon)) { onStop(stop) }
-        }
-    }
-    if (places.isNotEmpty()) {
-        item { SubLabel(stringResource(R.string.w_search_results_places), Modifier.padding(top = 8.dp)) }
-        items(places, key = { "place-${it.id}" }) { place ->
-            ResultRow(
-                icon = { RowIcon(Icons.Rounded.Place, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) },
-                title = place.name,
-                distance = place.latitude?.let { lat -> place.longitude?.let { lon -> distanceFrom(me, lat, lon) } },
-                subtitle = place.detail.ifEmpty { null },
-                onClick = { onPlace(place) },
-            )
-        }
-        if (!state.placesOpen && state.places.size > RESULTS_PER_KIND) {
-            item(key = "more-places") {
-                ResultRow(
-                    icon = { RowIcon(Icons.Rounded.ExpandMore, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant) },
-                    title = stringResource(R.string.w_route_change_show_more),
-                    distance = null,
-                    onClick = { state.placesOpen = true },
-                )
+    answer?.let { searchTop(it, routes, stops, top) }
+    val best = answer?.best
+    val headed = { header: Boolean, text: Int -> if (header) item { SubLabel(stringResource(text), Modifier.padding(top = 8.dp)) } }
+    val sections = linkedMapOf<String, (Boolean) -> Unit>(
+        SAVED_SECTION to { header ->
+            if (savedResults.isNotEmpty()) {
+                headed(header, R.string.w_favorite_plans)
+                items(savedResults, key = { "saved-result-${it.lat}-${it.lon}-${it.originLat}" }) { plan ->
+                    ResultRow(
+                        icon = { RowIcon(Icons.Rounded.Place, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) },
+                        title = plan.label ?: plan.name,
+                        distance = null,
+                        subtitle = plan.name.takeIf { plan.label != null },
+                        onClick = { onPlan(plan) },
+                    )
+                }
             }
-        }
-    }
+        },
+        SearchAnswer.BEST_LINE to { header ->
+            if (routeResults.isNotEmpty()) {
+                headed(header, R.string.w_search_results_routes)
+                routeResults.forEachIndexed { i, route ->
+                    item(key = "route-${route.routeId}") {
+                        if (i == 0 && best == SearchAnswer.BEST_LINE) {
+                            BestLine(route, answer?.show == SearchAnswer.SHOW_TIMETABLE, top)
+                        } else {
+                            RouteRow(route.shortName, route.color, route.longName, busy = navigatingRouteId == route.routeId) { onRoute(route) }
+                        }
+                    }
+                }
+            }
+        },
+        SearchAnswer.BEST_STOP to { header ->
+            if (stopResults.isNotEmpty()) {
+                headed(header, R.string.w_search_results_stops)
+                items(stopResults, key = { "stop-${it.stopId}" }) { stop ->
+                    StationRow(stop, index?.look(stop.stopId), distanceFrom(me, stop.lat, stop.lon)) { onStop(stop) }
+                }
+            }
+        },
+        SearchAnswer.BEST_PLACE to { header ->
+            if (places.isNotEmpty()) {
+                headed(header, R.string.w_search_results_places)
+                items(places, key = { "place-${it.id}" }) { place ->
+                    ResultRow(
+                        icon = { RowIcon(Icons.Rounded.Place, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) },
+                        title = place.name,
+                        distance = place.latitude?.let { lat -> place.longitude?.let { lon -> distanceFrom(me, lat, lon) } },
+                        subtitle = place.detail.ifEmpty { null },
+                        onClick = { onPlace(place) },
+                    )
+                }
+                if (!state.placesOpen && state.places.size > RESULTS_PER_KIND) {
+                    item(key = "more-places") {
+                        ResultRow(
+                            icon = {
+                                RowIcon(Icons.Rounded.ExpandMore, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
+                            },
+                            title = stringResource(R.string.w_route_change_show_more),
+                            distance = null,
+                            onClick = { state.placesOpen = true },
+                        )
+                    }
+                }
+            }
+        },
+    )
+    val leading = best?.let(sections::get)
+    leading?.invoke(false)
+    sections.values.forEach { if (it !== leading) it(true) }
     val nothing = places.isEmpty() && savedResults.isEmpty() && routeResults.isEmpty() && stopResults.isEmpty()
     if (!loading && nothing && answer?.best == null && answer?.notice == null) {
         item { DoodleMoment(Mood.Look, caption = stringResource(R.string.w_no_results)) }

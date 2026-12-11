@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.DirectionsBus
@@ -25,8 +24,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import online.bus.bmarian.conexiuniclujmobile.R
-import online.bus.bmarian.conexiuniclujmobile.data.Fix
-import online.bus.bmarian.conexiuniclujmobile.data.NetworkIndex
 import online.bus.bmarian.conexiuniclujmobile.data.Place
 import online.bus.bmarian.conexiuniclujmobile.data.Route
 import online.bus.bmarian.conexiuniclujmobile.data.SearchAnswer
@@ -36,16 +33,12 @@ import online.bus.bmarian.conexiuniclujmobile.data.SearchTrip
 import online.bus.bmarian.conexiuniclujmobile.data.Stop
 import online.bus.bmarian.conexiuniclujmobile.data.directionFromTripId
 import online.bus.bmarian.conexiuniclujmobile.logic.formatMeters
-import online.bus.bmarian.conexiuniclujmobile.logic.haversineMeters
 import online.bus.bmarian.conexiuniclujmobile.ui.ActionChips
 import online.bus.bmarian.conexiuniclujmobile.ui.ChipAction
 import online.bus.bmarian.conexiuniclujmobile.ui.LineBadge
 import online.bus.bmarian.conexiuniclujmobile.ui.RowIcon
 import online.bus.bmarian.conexiuniclujmobile.ui.stop.RouteRow
 import online.bus.bmarian.conexiuniclujmobile.ui.stop.directedDestination
-import online.bus.bmarian.conexiuniclujmobile.ui.theme.ring
-
-private val CARD_SHAPE = RoundedCornerShape(20.dp)
 
 class SearchTopActions(
     val line: (Route, timetable: Boolean) -> Unit,
@@ -58,27 +51,23 @@ class SearchTopActions(
     val link: (String) -> Unit,
 )
 
-fun LazyListScope.searchTop(
-    answer: SearchAnswer,
-    routes: List<Route>,
-    stops: List<Stop>,
-    index: NetworkIndex?,
-    me: Fix?,
-    actions: SearchTopActions,
-) {
-    if (answer.best == null && answer.notice == null) return
-    item(key = "search-top") {
-        if (answer.best != null) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().ring(CARD_SHAPE)) {
-                Best(answer, routes, stops, index, me, actions)
-            }
-        } else {
-            Notice(answer, actions)
-        }
+private val inSections = setOf(SearchAnswer.BEST_LINE, SearchAnswer.BEST_STOP, SearchAnswer.BEST_PLACE)
+
+fun LazyListScope.searchTop(answer: SearchAnswer, routes: List<Route>, stops: List<Stop>, actions: SearchTopActions) {
+    when {
+        answer.best == null -> if (answer.notice != null) item(key = "search-top") { Notice(answer, actions) }
+        answer.best !in inSections -> item(key = "search-top") { Column { Best(answer, routes, stops, actions) } }
     }
 }
 
-private fun distanceFrom(me: Fix?, lat: Double, lon: Double): String? = me?.let { formatMeters(haversineMeters(it.lat, it.lon, lat, lon)) }
+@Composable
+fun BestLine(line: Route, timetable: Boolean, actions: SearchTopActions) {
+    Column {
+        RouteRow(line.shortName, line.color, line.longName) { actions.line(line, timetable) }
+        val chip = ChipAction(stringResource(R.string.w_timetable), Icons.Rounded.Schedule, selected = timetable) { actions.line(line, true) }
+        ActionChips(listOf(chip), Modifier.padding(start = 52.dp, bottom = 8.dp))
+    }
+}
 
 @Composable
 fun InfoRow(title: String, subtitle: String? = null) {
@@ -96,31 +85,10 @@ fun InfoRow(title: String, subtitle: String? = null) {
 }
 
 @Composable
-private fun Best(answer: SearchAnswer, routes: List<Route>, stops: List<Stop>, index: NetworkIndex?, me: Fix?, actions: SearchTopActions) {
+private fun Best(answer: SearchAnswer, routes: List<Route>, stops: List<Stop>, actions: SearchTopActions) {
     val scheme = MaterialTheme.colorScheme
     val route = { id: Int? -> routes.firstOrNull { it.routeId == id } }
     when (answer.best) {
-        SearchAnswer.BEST_LINE -> route(answer.lines.firstOrNull())?.let { line ->
-            RouteRow(line.shortName, line.color, line.longName) { actions.line(line, answer.show == SearchAnswer.SHOW_TIMETABLE) }
-            val timetable = ChipAction(
-                stringResource(R.string.w_timetable),
-                Icons.Rounded.Schedule,
-                selected = answer.show == SearchAnswer.SHOW_TIMETABLE,
-            ) { actions.line(line, true) }
-            ActionChips(listOf(timetable), Modifier.padding(start = 52.dp, bottom = 8.dp))
-        }
-        SearchAnswer.BEST_STOP -> stops.firstOrNull { it.stopId == answer.stops.firstOrNull()?.id }?.let { stop ->
-            StationRow(stop, index?.look(stop.stopId), distanceFrom(me, stop.lat, stop.lon)) { actions.stop(stop) }
-        }
-        SearchAnswer.BEST_PLACE -> answer.places.firstOrNull()?.let { place ->
-            ResultRow(
-                icon = { RowIcon(Icons.Rounded.Place, scheme.tertiaryContainer, scheme.onTertiaryContainer) },
-                title = place.name,
-                distance = place.latitude?.let { lat -> place.longitude?.let { lon -> distanceFrom(me, lat, lon) } },
-                subtitle = place.detail.ifEmpty { null },
-                onClick = { actions.place(place) },
-            )
-        }
         SearchAnswer.BEST_BUS -> answer.buses.firstOrNull()?.let { bus ->
             val line = route(bus.routeId)
             ResultRow(
